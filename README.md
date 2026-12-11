@@ -1,4 +1,4 @@
-# 铁钙日记
+# 啡咖diary
 
 一个记录每日饮食、追踪**铁（Fe）**和**钙（Ca）**摄入量的单页网页应用。
 
@@ -14,3 +14,5 @@
 
 ## 说明
 食物数值是近似值，综合参考《中国食物成分表》与 USDA FoodData Central。本工具不能替代医疗建议。
+
+仓库公开并开启 GitHub Pages 后，可在线访问：https://yuri12-3.github.io/feika/
