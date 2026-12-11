@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+</head>
+<body>
+<title>铁钙日记</title>
+<meta name="claude:search" content="记录每天吃了什么，自动计算铁和钙的摄入量，并与每日推荐量对比的饮食记录工具。可按早餐、午餐、晚餐、加餐记录，内置常见中式食物的铁钙含量，显示近 7 天趋势和吸收建议。类似营养追踪、膳食日记、补铁补钙计算器。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: periodic-table element tiles (Fe 26 / Ca 20) head a two-column workspace — day log left, food picker right; stacks on phones. */
+:root{
+  --bg:#F3F5F6; --surface:#FFFFFF; --surface-2:#E9EDEF; --line:#D5DCE0;
+  --fg:#17212A; --muted:#5B6873;
+  --fe:#A3361F; --fe-soft:#F6E1DA; --ca:#2E6A86; --ca-soft:#DCEBF2;
+  --ok:#2F7A4C; --warn:#A86A00; --bad:#B3261E;
+  --display:"Noto Sans SC",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  --body:"Noto Sans SC",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#11171C; --surface:#182129; --surface-2:#212C35; --line:#2E3B46;
+  --fg:#E6ECEF; --muted:#97A5B0;
+  --fe:#E7795F; --fe-soft:#3A2420; --ca:#6FB3D3; --ca-soft:#1C3340;
+  --ok:#6CC08C; --warn:#E3A93A; --bad:#F08A80; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#11171C; --surface:#182129; --surface-2:#212C35; --line:#2E3B46;
+  --fg:#E6ECEF; --muted:#97A5B0;
+  --fe:#E7795F; --fe-soft:#3A2420; --ca:#6FB3D3; --ca-soft:#1C3340;
+  --ok:#6CC08C; --warn:#E3A93A; --bad:#F08A80; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.55}
+.wrap{max-width:1080px;margin:0 auto;padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:20px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0}
+h1{font-size:1.6rem;font-weight:900;letter-spacing:.02em}
+h2{font-size:1.05rem;font-weight:700}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.small{font-size:.82rem}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ca);outline-offset:2px}
+
+header.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:12px}
+.status{font-size:.8rem;color:var(--muted);display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)}
+.profile{display:flex;gap:8px;flex-wrap:wrap}
+.profile select{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:.85rem}
+
+.datebar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.datebar .d{font-weight:700;font-size:1.05rem;min-width:9.5em;text-align:center}
+.btn{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--fg);color:var(--bg);border-color:var(--fg);font-weight:700}
+.btn.primary:disabled{opacity:.45;cursor:not-allowed}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+
+/* element tiles */
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:start}
+.el{width:74px;height:84px;border:2px solid currentColor;border-radius:6px;display:grid;grid-template-rows:auto 1fr auto;padding:4px 6px;line-height:1}
+.el .z{font-family:var(--mono);font-size:.72rem}
+.el .sym{font-family:var(--display);font-weight:900;font-size:2rem;align-self:center;justify-self:center}
+.el .m{font-family:var(--mono);font-size:.6rem;justify-self:center;opacity:.8}
+.tile.fe .el{color:var(--fe)} .tile.ca .el{color:var(--ca)}
+.tile .big{font-size:1.9rem;font-weight:700;line-height:1.1}
+.tile .big small{font-size:.9rem;color:var(--muted);font-weight:500}
+.meter{height:10px;background:var(--surface-2);border-radius:5px;position:relative;overflow:hidden;margin:10px 0 6px}
+.meter i{position:absolute;inset:0 auto 0 0;border-radius:5px;transition:width .4s}
+.tile.fe .meter i{background:var(--fe)} .tile.ca .meter i{background:var(--ca)}
+.meter b{position:absolute;top:0;bottom:0;width:2px;background:var(--fg);opacity:.35}
+.pill{display:inline-block;font-size:.74rem;font-weight:700;padding:2px 8px;border-radius:999px;letter-spacing:.02em}
+.pill.ok{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.pill.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.pill.bad{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
+.split{display:flex;gap:12px;flex-wrap:wrap;font-size:.8rem;color:var(--muted)}
+
+.main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;align-items:start}
+@media (max-width:820px){.main{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:560px){.tiles{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:14px;min-width:0}
+.panel-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+
+.meal{display:grid;gap:4px}
+.meal-h{display:flex;justify-content:space-between;align-items:baseline;font-size:.78rem;letter-spacing:.08em;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:4px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 4.6em 5em 28px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)}
+.row:last-child{border-bottom:0}
+.row .n{min-width:0;overflow-wrap:anywhere}
+.row .g{font-size:.78rem;color:var(--muted)}
+.row .v{text-align:right;font-size:.85rem}
+.row .v.fe{color:var(--fe)} .row .v.ca{color:var(--ca)}
+.x{border:0;background:transparent;color:var(--muted);font-size:1.1rem;line-height:1;border-radius:6px;padding:4px}
+.x:hover{color:var(--bad);background:var(--surface-2)}
+.tag{font-size:.68rem;padding:0 5px;border-radius:4px;margin-left:4px;vertical-align:1px;border:1px solid var(--line);color:var(--muted)}
+.empty{border:1px dashed var(--line);border-radius:10px;padding:18px;text-align:center;color:var(--muted)}
+
+.tips{display:grid;gap:8px}
+.tip{display:grid;grid-template-columns:4px minmax(0,1fr);gap:10px;font-size:.88rem}
+.tip::before{content:"";border-radius:2px;background:var(--muted)}
+.tip.fe::before{background:var(--fe)} .tip.ca::before{background:var(--ca)} .tip.warn::before{background:var(--warn)} .tip.bad::before{background:var(--bad)}
+
+/* picker */
+.search{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 10px;font-size:.8rem}
+.chip[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.flist{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.fitem{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);padding:8px 12px}
+.fitem:last-child{border-bottom:0}
+.fitem:hover,.fitem[aria-selected="true"]{background:var(--surface-2)}
+.fitem .per{font-size:.76rem;white-space:nowrap}
+.fe-t{color:var(--fe)} .ca-t{color:var(--ca)}
+.editor{border:1px solid var(--fg);border-radius:10px;padding:12px;display:grid;gap:10px}
+.editor .line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.editor input[type=number],.custom input{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:6.5em}
+.editor select,.custom select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.preview{display:flex;gap:14px;font-size:.9rem}
+details.custom{border-top:1px solid var(--line);padding-top:10px}
+details.custom summary{cursor:pointer;font-weight:700;font-size:.9rem}
+.custom .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
+.custom label{display:grid;gap:2px;font-size:.78rem;color:var(--muted)}
+.custom input{width:100%}
+
+/* week */
+.chart{overflow-x:auto}
+.chart svg{display:block;width:100%;min-width:520px;height:auto}
+.legend{display:flex;gap:14px;font-size:.8rem;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend .lf::before{background:var(--fe)} .legend .lc::before{background:var(--ca)}
+footer{font-size:.78rem;color:var(--muted);max-width:70ch}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:8px 16px;border-radius:999px;font-size:.85rem;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div>
+        <h1>铁钙日记</h1>
+        <div class="status" id="status"><span class="dot" id="sdot"></span><span id="stext">正在连接存储…</span></div>
+      </div>
+    </div>
+    <div class="profile">
+      <select id="group" aria-label="人群">
+        <option value="f">女性 18–49 岁</option>
+        <option value="f50">女性 50 岁以上</option>
+        <option value="m">男性成人</option>
+        <option value="preg">孕中晚期</option>
+        <option value="lact">哺乳期</option>
+      </select>
+      <select id="std" aria-label="参考标准">
+        <option value="cn">中国 DRIs 2023</option>
+        <option value="au">澳新 NRV</option>
+      </select>
+    </div>
+  </header>
+
+  <div class="datebar">
+    <button class="btn" id="prev" aria-label="前一天">‹</button>
+    <div class="d" id="dlabel"></div>
+    <button class="btn" id="next" aria-label="后一天">›</button>
+    <button class="btn ghost" id="today">回到今天</button>
+  </div>
+
+  <section class="tiles" aria-label="当日摄入">
+    <div class="tile fe">
+      <div class="el" aria-hidden="true"><span class="z">26</span><span class="sym">Fe</span><span class="m">55.845</span></div>
+      <div>
+        <div class="muted small">铁 · Iron</div>
+        <div class="big num" id="feVal">0 <small>/ 18 mg</small></div>
+        <div class="meter"><i id="feBar" style="width:0"></i></div>
+        <div class="split" id="feSplit"></div>
+      </div>
+    </div>
+    <div class="tile ca">
+      <div class="el" aria-hidden="true"><span class="z">20</span><span class="sym">Ca</span><span class="m">40.078</span></div>
+      <div>
+        <div class="muted small">钙 · Calcium</div>
+        <div class="big num" id="caVal">0 <small>/ 800 mg</small></div>
+        <div class="meter"><i id="caBar" style="width:0"></i></div>
+        <div class="split" id="caSplit"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="main">
+    <div style="display:grid;gap:20px;min-width:0">
+      <section class="panel" aria-labelledby="logH">
+        <div class="panel-h"><h2 id="logH">今天吃了什么</h2><span class="small muted num" id="count"></span></div>
+        <div id="log"></div>
+      </section>
+      <section class="panel" aria-labelledby="tipH">
+        <h2 id="tipH">吸收与搭配建议</h2>
+        <div class="tips" id="tips"></div>
+      </section>
+      <section class="panel" aria-labelledby="wkH">
+        <div class="panel-h"><h2 id="wkH">近 7 天达标率</h2><div class="legend"><span class="lf">铁</span><span class="lc">钙</span></div></div>
+        <div class="chart" id="week"></div>
+      </section>
+    </div>
+
+    <section class="panel" aria-labelledby="addH">
+      <h2 id="addH">添加食物</h2>
+      <input class="search" id="q" type="search" placeholder="搜索：菠菜、牛奶、豆腐…" autocomplete="off">
+      <div class="chips" id="cats"></div>
+      <div class="editor" id="editor" hidden></div>
+      <div class="flist" id="flist" role="listbox" aria-label="食物列表"></div>
+      <details class="custom">
+        <summary>自定义食物或补充剂</summary>
+        <form id="customForm">
+          <div class="grid">
+            <label>名称<input id="cName" required maxlength="40" placeholder="如：钙片"></label>
+            <label>铁 (mg)<input id="cFe" type="number" min="0" step="0.1" value="0"></label>
+            <label>钙 (mg)<input id="cCa" type="number" min="0" step="1" value="0"></label>
+            <label>餐次<select id="cMeal"></select></label>
+          </div>
+          <div style="margin-top:10px"><button class="btn primary" id="cAdd" type="submit">添加</button></div>
+        </form>
+      </details>
+    </section>
+  </div>
+
+  <footer>
+    食物数值为每 100 克可食部的近似值，综合参考《中国食物成分表》与 USDA FoodData Central，不同品种和做法会有差异。推荐量按所选标准；“上限”指可耐受最高摄入量（铁 中国 42 / 澳新 45 mg，钙 中国 2000 / 澳新 2500 mg）。本工具不是医疗建议，贫血、孕期或服用补充剂请听从医生意见。
+  </footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+// ---------- data ----------
+// [name, category, iron mg/100g, calcium mg/100g, [[portion label, grams]...], flags] flags: h=heme iron, c=vitamin C rich, t=tea/coffee inhibitor
+const FOODS = [
+["猪肝","肉蛋",22.6,6,[["1份 50g",50],["1小盘 100g",100]],"h"],
+["鸡肝","肉蛋",12.0,7,[["2个 60g",60],["100g",100]],"h"],
+["鸭血","肉蛋",30.5,5,[["1份 100g",100],["半份 50g",50]],"h"],
+["猪血","肉蛋",8.7,4,[["1份 100g",100]],"h"],
+["牛肉（瘦）","肉蛋",2.8,9,[["1份 100g",100],["1掌心 80g",80]],"h"],
+["羊肉（瘦）","肉蛋",3.9,9,[["1份 100g",100]],"h"],
+["猪肉（瘦）","肉蛋",3.0,6,[["1份 100g",100],["1掌心 80g",80]],"h"],
+["鸡胸肉","肉蛋",0.6,3,[["1块 120g",120]],"h"],
+["鸡蛋","肉蛋",1.8,56,[["1个 50g",50],["2个 100g",100]],""],
+["三文鱼","水产",0.4,13,[["1块 120g",120]],"h"],
+["基围虾","水产",2.0,83,[["1份 100g",100]],"h"],
+["虾皮","水产",6.7,991,[["1小把 5g",5],["1勺 10g",10]],""],
+["蛤蜊","水产",10.9,133,[["1份 100g（去壳）",100]],"h"],
+["生蚝 / 牡蛎","水产",7.1,131,[["3只 60g",60],["100g",100]],"h"],
+["沙丁鱼罐头（带骨）","水产",2.9,382,[["半罐 60g",60]],"h"],
+["牛奶","奶类",0.1,107,[["1杯 250ml",250],["1盒 200ml",200]],""],
+["酸奶","奶类",0.1,118,[["1杯 150g",150],["1盒 100g",100]],""],
+["奶酪（切达）","奶类",0.7,720,[["1片 20g",20],["30g",30]],""],
+["北豆腐（卤水）","豆类",2.5,138,[["1块 100g",100],["半块 50g",50]],""],
+["南豆腐（石膏）","豆类",1.5,116,[["1块 100g",100]],""],
+["豆腐干","豆类",4.9,308,[["2块 50g",50]],""],
+["豆浆","豆类",0.5,10,[["1杯 250ml",250]],""],
+["毛豆","豆类",3.5,135,[["1小碗 80g",80]],""],
+["黄豆（干）","豆类",8.2,191,[["1把 25g",25]],""],
+["黑豆（干）","豆类",7.0,224,[["1把 25g",25]],""],
+["红豆（干）","豆类",7.4,74,[["1把 30g",30]],""],
+["小扁豆 / 兵豆（干）","豆类",6.5,35,[["1把 40g",40]],""],
+["鹰嘴豆（煮熟）","豆类",2.9,49,[["半碗 80g",80]],""],
+["菠菜","蔬菜",2.9,66,[["1盘 150g",150],["1把 100g",100]],""],
+["小白菜","蔬菜",1.9,90,[["1盘 150g",150]],"c"],
+["油菜","蔬菜",1.2,108,[["1盘 150g",150]],"c"],
+["芥蓝","蔬菜",2.0,128,[["1盘 150g",150]],"c"],
+["西兰花","蔬菜",1.0,67,[["1份 100g",100],["1盘 150g",150]],"c"],
+["羽衣甘蓝","蔬菜",1.5,150,[["1把 60g",60]],"c"],
+["木耳（水发）","蔬菜",5.5,34,[["1小碗 100g",100]],""],
+["紫菜（干）","蔬菜",54.9,264,[["1张 3g",3],["1小把 5g",5]],""],
+["番茄","蔬菜",0.4,10,[["1个 150g",150]],"c"],
+["甜椒 / 青椒","蔬菜",0.7,14,[["1个 120g",120]],"c"],
+["土豆","蔬菜",0.8,8,[["1个 150g",150]],""],
+["米饭","主食",0.3,7,[["1碗 150g",150],["半碗 75g",75]],""],
+["馒头","主食",1.8,38,[["1个 100g",100]],""],
+["全麦面包","主食",2.5,163,[["2片 60g",60]],""],
+["燕麦片","主食",4.7,54,[["1份 40g",40]],""],
+["杏仁","坚果种子",3.7,269,[["1小把 25g",25]],""],
+["芝麻酱","坚果种子",8.9,426,[["1勺 15g",15]],""],
+["黑芝麻","坚果种子",22.7,780,[["1勺 10g",10]],""],
+["南瓜子仁","坚果种子",8.8,46,[["1小把 25g",25]],""],
+["黑巧克力（70%+）","坚果种子",11.9,73,[["2小块 20g",20]],""],
+["红枣（干）","水果",2.3,64,[["5颗 25g",25]],"c"],
+["葡萄干","水果",1.9,50,[["1小把 30g",30]],""],
+["橙子","水果",0.4,40,[["1个 150g",150]],"c"],
+["猕猴桃","水果",0.3,34,[["1个 80g",80]],"c"],
+["草莓","水果",0.4,16,[["1碗 150g",150]],"c"],
+["浓茶 / 奶茶","饮品",0,0,[["1杯 250ml",250]],"t"],
+["咖啡","饮品",0,2,[["1杯 250ml",250]],"t"],
+["橙汁（鲜榨）","饮品",0.2,11,[["1杯 250ml",250]],"c"],
+];
+const CATS = ["全部","肉蛋","水产","奶类","豆类","蔬菜","主食","坚果种子","水果","饮品"];
+const MEALS = ["早餐","午餐","晚餐","加餐"];
+const TARGETS = {
+  cn:{m:[12,800],f:[18,800],f50:[10,800],preg:[25,800],lact:[24,800],ul:[42,2000],name:"中国 DRIs 2023"},
+  au:{m:[8,1000],f:[18,1000],f50:[8,1300],preg:[27,1000],lact:[9,1000],ul:[45,2500],name:"澳新 NRV"}
+};
+
+// ---------- state ----------
+const pad = n => String(n).padStart(2,"0");
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const fromIso = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y,m-1,d); };
+const S = { profile:{group:"f",std:"cn"}, days:{}, date: iso(new Date()), cat:"全部", q:"", sel:null, mode:"loading" };
+let store = null; // {save(date), saveProfile()}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const r1 = n => Math.round(n*10)/10;
+const $ = id => document.getElementById(id);
+
+function defaultMeal(){ const h = new Date().getHours(); return h<10?"早餐":h<15?"午餐":h<21?"晚餐":"加餐"; }
+let curMeal = defaultMeal();
+const target = () => { const t = TARGETS[S.profile.std]; return {fe:t[S.profile.group][0], ca:t[S.profile.group][1], ulFe:t.ul[0], ulCa:t.ul[1]}; };
+const items = d => (S.days[d] && S.days[d].items) || [];
+function totals(d){
+  let fe=0,ca=0,heme=0; for(const it of items(d)){ fe+=it.fe; ca+=it.ca; if(it.f && it.f.includes("h")) heme+=it.fe; }
+  return {fe,ca,heme};
+}
+
+// ---------- render ----------
+const WD = ["周日","周一","周二","周三","周四","周五","周六"];
+function render(){
+  const d = fromIso(S.date), todayIso = iso(new Date());
+  $("dlabel").textContent = `${d.getMonth()+1}月${d.getDate()}日 ${WD[d.getDay()]}` + (S.date===todayIso?" · 今天":"");
+  $("next").disabled = S.date>=todayIso; $("today").hidden = S.date===todayIso;
+  $("logH").textContent = S.date===todayIso ? "今天吃了什么" : "这天吃了什么";
+  $("group").value = S.profile.group; $("std").value = S.profile.std;
+  renderTiles(); renderLog(); renderTips(); renderWeek(); renderPicker();
+}
+function status(p, ul){ return p>=1 ? (ul ? `<span class="pill bad">超过上限</span>` : `<span class="pill ok">已达标</span>`) : p>=0.7 ? `<span class="pill warn">接近</span>` : `<span class="pill bad">不足</span>`; }
+function renderTiles(){
+  const t = totals(S.date), T = target();
+  const pf = t.fe/T.fe, pc = t.ca/T.ca, scale = 1.5;
+  $("feVal").innerHTML = `${r1(t.fe)} <small>/ ${T.fe} mg · ${Math.round(pf*100)}%</small>`;
+  $("caVal").innerHTML = `${Math.round(t.ca)} <small>/ ${T.ca} mg · ${Math.round(pc*100)}%</small>`;
+  $("feBar").style.width = Math.min(pf/scale,1)*100+"%"; $("caBar").style.width = Math.min(pc/scale,1)*100+"%";
+  for(const id of ["feBar","caBar"]){ const m=$(id).parentNode; if(!m.querySelector("b")){ const b=document.createElement("b"); b.style.left=(100/scale)+"%"; m.appendChild(b);} }
+  $("feSplit").innerHTML = `${status(pf, t.fe>T.ulFe)}<span>血红素铁 <span class="num">${r1(t.heme)}</span> mg</span><span>非血红素铁 <span class="num">${r1(t.fe-t.heme)}</span> mg</span>`;
+  $("caSplit").innerHTML = `${status(pc, t.ca>T.ulCa)}<span>还差 <span class="num">${Math.max(0,Math.round(T.ca-t.ca))}</span> mg</span>`;
+}
+function renderLog(){
+  const list = items(S.date), box = $("log");
+  $("count").textContent = list.length ? `${list.length} 项` : "";
+  if(!list.length){
+    box.innerHTML = `<div class="empty">${S.mode==="loading"?"正在读取记录…":"这一天还没有记录。<br>在右侧搜索食物，选份量后添加；手机上在下方。"}</div>`;
+    return;
+  }
+  let html = "";
+  for(const m of MEALS){
+    const rows = list.filter(i=>i.meal===m); if(!rows.length) continue;
+    const fe = rows.reduce((a,i)=>a+i.fe,0), ca = rows.reduce((a,i)=>a+i.ca,0);
+    html += `<div class="meal"><div class="meal-h"><span>${m}</span><span class="num"><span class="fe-t">${r1(fe)}</span> · <span class="ca-t">${Math.round(ca)}</span> mg</span></div>`;
+    for(const it of rows){
+      const tg = (it.f||"").includes("h")?`<span class="tag">血红素</span>`:"";
+      html += `<div class="row"><div class="n">${esc(it.name)}${tg}<div class="g">${it.g?esc(it.g+" g"):"自定义"}</div></div>
+        <div class="v fe num">${r1(it.fe)}<span class="muted"> Fe</span></div><div class="v ca num">${Math.round(it.ca)}<span class="muted"> Ca</span></div>
+        <button class="x" data-del="${esc(it.id)}" aria-label="删除 ${esc(it.name)}">×</button></div>`;
+    }
+    html += `</div>`;
+  }
+  box.innerHTML = html;
+}
+function renderTips(){
+  const list = items(S.date), t = totals(S.date), T = target(), tips = [];
+  if(!list.length){
+    tips.push(["fe","红肉、动物肝脏和血制品里的血红素铁吸收率约 15–35%，植物性食物中的非血红素铁只有约 2–20%。"]);
+    tips.push(["ca","奶、酸奶、虾皮、豆腐干、芥蓝和小白菜是钙的好来源。菠菜虽然含钙，但草酸多，吸收差。"]);
+  } else {
+    for(const m of MEALS){
+      const rows = list.filter(i=>i.meal===m); if(!rows.length) continue;
+      const nh = rows.filter(i=>!(i.f||"").includes("h")).reduce((a,i)=>a+i.fe,0);
+      const hasC = rows.some(i=>(i.f||"").includes("c")), hasT = rows.some(i=>(i.f||"").includes("t"));
+      const fe = rows.reduce((a,i)=>a+i.fe,0), ca = rows.reduce((a,i)=>a+i.ca,0);
+      if(nh>=2 && !hasC) tips.push(["fe",`${m}的铁主要来自植物（${r1(nh)} mg）。配上番茄、甜椒、橙子或猕猴桃等富含维生素 C 的食物，能明显提高吸收。`]);
+      if(hasT && fe>=2) tips.push(["warn",`${m}同时有茶或咖啡。其中的多酚会抑制铁吸收，建议和含铁的餐隔开 1 小时以上。`]);
+      if(ca>=300 && fe>=3) tips.push(["warn",`${m}的钙（${Math.round(ca)} mg）和铁（${r1(fe)} mg）都较多。大量的钙会降低同餐铁的吸收；如果吃钙片或铁剂，最好分开时间服用。`]);
+    }
+    if(t.fe>T.ulFe) tips.push(["bad",`铁摄入 ${r1(t.fe)} mg，超过可耐受上限 ${T.ulFe} mg。如果在吃铁剂，请确认剂量。`]);
+    if(t.ca>T.ulCa) tips.push(["bad",`钙摄入 ${Math.round(t.ca)} mg，超过可耐受上限 ${T.ulCa} mg。`]);
+    const gFe = T.fe-t.fe, gCa = T.ca-t.ca;
+    if(gFe>0.5) tips.push(["fe",`铁还差 ${r1(gFe)} mg。例如：牛肉 100g 约 2.8 mg，鸭血 100g 约 30 mg，水发木耳 100g 约 5.5 mg。`]);
+    if(gCa>50) tips.push(["ca",`钙还差 ${Math.round(gCa)} mg。例如：牛奶 250ml 约 270 mg，豆腐干 50g 约 150 mg，虾皮 10g 约 100 mg。`]);
+    if(!tips.length) tips.push(["ok","今天的铁和钙都已达标，搭配也没有明显问题。"]);
+  }
+  $("tips").innerHTML = tips.map(([c,s])=>`<div class="tip ${c}"><div>${esc(s)}</div></div>`).join("");
+}
+function renderWeek(){
+  const T = target(), end = fromIso(S.date), days = [];
+  for(let k=6;k>=0;k--){ const d=new Date(end); d.setDate(d.getDate()-k); const s=iso(d); const t=totals(s); days.push({s,d,pf:t.fe/T.fe,pc:t.ca/T.ca,n:items(s).length}); }
+  const W=700,H=200,L=36,R=8,Tp=12,B=40, ih=H-Tp-B, max=1.5, y=v=>Tp+ih-(Math.min(v,max)/max)*ih, gw=(W-L-R)/7, bw=Math.min(22,gw/3.2);
+  let g = "";
+  for(const v of [0,0.5,1,1.5]){ g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" ${v===1?'stroke-dasharray="4 4" stroke="var(--muted)"':''}/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--muted)" font-family="var(--mono)">${v*100}%</text>`; }
+  days.forEach((d,i)=>{
+    const cx = L+gw*i+gw/2;
+    if(d.n){
+      g+=`<rect x="${cx-bw-2}" y="${y(d.pf)}" width="${bw}" height="${Tp+ih-y(d.pf)}" rx="3" fill="var(--fe)"><title>铁 ${Math.round(d.pf*100)}%</title></rect>`;
+      g+=`<rect x="${cx+2}" y="${y(d.pc)}" width="${bw}" height="${Tp+ih-y(d.pc)}" rx="3" fill="var(--ca)"><title>钙 ${Math.round(d.pc*100)}%</title></rect>`;
+    } else g+=`<text x="${cx}" y="${Tp+ih-6}" text-anchor="middle" font-size="11" fill="var(--muted)">无记录</text>`;
+    const sel = d.s===S.date;
+    g+=`<text x="${cx}" y="${H-22}" text-anchor="middle" font-size="12" fill="var(--fg)" font-weight="${sel?700:400}">${WD[d.d.getDay()]}</text><text x="${cx}" y="${H-7}" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--mono)">${d.d.getMonth()+1}/${d.d.getDate()}</text>`;
+  });
+  $("week").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="近7天铁和钙达标率柱状图">${g}</svg>`;
+}
+function renderPicker(){
+  $("cats").innerHTML = CATS.map(c=>`<button class="chip" data-cat="${c}" aria-pressed="${c===S.cat}">${c}</button>`).join("");
+  const q = S.q.trim();
+  const list = FOODS.map((f,i)=>({f,i})).filter(({f})=>(S.cat==="全部"||f[1]===S.cat) && (!q || f[0].includes(q)));
+  $("flist").innerHTML = list.length ? list.map(({f,i})=>`<button class="fitem" role="option" data-food="${i}" aria-selected="${S.sel===i}"><span>${esc(f[0])}</span><span class="per num"><span class="fe-t">${f[2]}</span> · <span class="ca-t">${f[3]}</span> <span class="muted">mg/100g</span></span></button>`).join("")
+    : `<div class="empty" style="border:0">没找到“${esc(q)}”。可以在下方“自定义食物”里手动添加。</div>`;
+  $("cMeal").innerHTML = MEALS.map(m=>`<option ${m===curMeal?"selected":""}>${m}</option>`).join("");
+  renderEditor();
+}
+function renderEditor(){
+  const ed = $("editor");
+  if(S.sel==null){ ed.hidden = true; return; }
+  const f = FOODS[S.sel]; ed.hidden = false;
+  const grams = Number(ed.dataset.g || f[4][0][1]);
+  ed.innerHTML = `<div class="panel-h"><strong>${esc(f[0])}</strong><button class="btn ghost small" id="edClose">取消</button></div>
+    <div class="chips">${f[4].map(([l,g])=>`<button class="chip" data-portion="${g}" aria-pressed="${g===grams}">${esc(l)}</button>`).join("")}</div>
+    <div class="line"><label class="small muted" for="edG">克数</label><input id="edG" type="number" min="1" max="2000" step="1" value="${grams}">
+      <select id="edMeal" aria-label="餐次">${MEALS.map(m=>`<option ${m===curMeal?"selected":""}>${m}</option>`).join("")}</select></div>
+    <div class="line" style="justify-content:space-between"><div class="preview num" id="edPrev"></div><button class="btn primary" id="edAdd">添加到${S.date===iso(new Date())?"今天":"这天"}</button></div>`;
+  updatePreview();
+}
+function updatePreview(){
+  if(S.sel==null) return; const f = FOODS[S.sel], g = Number($("edG").value)||0;
+  $("edPrev").innerHTML = `<span class="fe-t">铁 ${r1(f[2]*g/100)} mg</span><span class="ca-t">钙 ${Math.round(f[3]*g/100)} mg</span>`;
+}
+
+// ---------- actions ----------
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function addItem(it){
+  if(S.mode==="loading"){ toast("还在读取记录，请稍等"); return false; }
+  const d = S.days[S.date] || (S.days[S.date] = {items:[]});
+  d.items = [...d.items, it];
+  store && store.save(S.date); render(); toast(`已添加 ${it.name}`); return true;
+}
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove("on"),1600); }
+
+document.addEventListener("click", e=>{
+  const el = e.target.closest("button"); if(!el) return;
+  if(el.id==="prev"||el.id==="next"){ const d=fromIso(S.date); d.setDate(d.getDate()+(el.id==="prev"?-1:1)); S.date=iso(d); render(); }
+  else if(el.id==="today"){ S.date=iso(new Date()); render(); }
+  else if(el.dataset.cat){ S.cat=el.dataset.cat; renderPicker(); }
+  else if(el.dataset.food!=null){ S.sel=Number(el.dataset.food); $("editor").dataset.g=""; renderPicker(); $("editor").scrollIntoView({block:"nearest"}); }
+  else if(el.dataset.portion){ $("editor").dataset.g=el.dataset.portion; renderEditor(); }
+  else if(el.id==="edClose"){ S.sel=null; renderPicker(); }
+  else if(el.id==="edAdd"){
+    const f = FOODS[S.sel], g = Math.max(0, Number($("edG").value)||0); if(!g) return;
+    curMeal = $("edMeal").value;
+    if(addItem({id:uid(), name:f[0], g, fe:r1(f[2]*g/100), ca:Math.round(f[3]*g/100), meal:curMeal, f:f[5]})){ S.sel=null; renderPicker(); }
+  }
+  else if(el.dataset.del){
+    const d = S.days[S.date]; if(!d) return;
+    d.items = d.items.filter(i=>i.id!==el.dataset.del); store && store.save(S.date); render();
+  }
+});
+document.addEventListener("input", e=>{
+  if(e.target.id==="q"){ S.q=e.target.value; S.sel=null; renderPicker(); }
+  if(e.target.id==="edG"){ $("editor").dataset.g=e.target.value; updatePreview(); document.querySelectorAll("[data-portion]").forEach(b=>b.setAttribute("aria-pressed", b.dataset.portion===e.target.value)); }
+});
+document.addEventListener("change", e=>{
+  if(e.target.id==="group"||e.target.id==="std"){ S.profile={group:$("group").value,std:$("std").value}; store && store.saveProfile(); render(); }
+  if(e.target.id==="edMeal"||e.target.id==="cMeal"){ curMeal=e.target.value; }
+});
+$("customForm").addEventListener("submit", e=>{
+  e.preventDefault(); const name=$("cName").value.trim(); if(!name) return;
+  curMeal = $("cMeal").value;
+  if(addItem({id:uid(), name, g:0, fe:r1(Math.max(0,Number($("cFe").value)||0)), ca:Math.round(Math.max(0,Number($("cCa").value)||0)), meal:curMeal, f:""})){ $("cName").value=""; $("cFe").value=0; $("cCa").value=0; }
+});
+
+// ---------- storage ----------
+function setStatus(kind, text){ $("sdot").className="dot "+kind; $("stext").textContent=text; }
+function localStore(note){
+  try{ const raw = localStorage.getItem("fe-ca-diary"); if(raw){ const o=JSON.parse(raw); S.days=o.days||{}; S.profile=o.profile||S.profile; } }catch(e){}
+  const write = ()=>{ try{ localStorage.setItem("fe-ca-diary", JSON.stringify({days:S.days, profile:S.profile})); }catch(e){} };
+  S.mode="local"; setStatus("warn", note); render();
+  return { save: write, saveProfile: write };
+}
+async function dbStore(db, id){
+  const col = db.collection("data/users/"+id);
+  const busy = {}, again = {};
+  async function flush(key, body){
+    if(busy[key]){ again[key]=body; return; }
+    busy[key]=true;
+    try{
+      let b = body;
+      while(b){ again[key]=null; const ref=col.doc(key);
+        try{ if(b.del) await ref.delete(); else await ref.set(b()); }
+        catch(err){ setStatus("warn", err && err.code==="quota_exceeded" ? "存储已满，新记录没有保存" : "保存失败，请检查网络后再试"); }
+        b = again[key]; }
+    } finally { busy[key]=false; }
+  }
+  const dayBody = d => { const its = items(d); return its.length ? ()=>({kind:"day", date:d, items:items(d)}) : {del:true}; };
+  let first = true;
+  const timer = setTimeout(()=>{ if(S.mode==="loading"){ S.mode="db"; setStatus("warn","暂时连不上存储，新记录可能保存不了"); render(); } }, 10000);
+  col.onSnapshot(snap=>{
+    const days = {};
+    let prof = null;
+    for(const doc of snap.docs){ const v = doc.data(); if(!v) continue;
+      if(doc.id==="profile") prof = v; else if(v.kind==="day" && Array.isArray(v.items)) days[v.date]=v; }
+    // keep local state for documents with a write still in flight
+    for(const k of Object.keys(busy)) if(busy[k] && k.startsWith("d-")){ const d=k.slice(2); if(S.days[d]) days[d]=S.days[d]; else delete days[d]; }
+    S.days = days;
+    if(prof && !busy.profile && TARGETS[prof.std] && TARGETS[prof.std][prof.group]) S.profile = {group:prof.group, std:prof.std};
+    if(!snap.metadata.fromCache){ clearTimeout(timer); if(S.mode!=="db" || first){ setStatus("ok","已保存到你的账户 · 仅你可见"); } S.mode="db"; first=false; }
+    render();
+  }, err=>{ clearTimeout(timer); S.mode="db"; setStatus("warn","存储连接已断开，新记录不会保存"); render(); });
+  return {
+    save: d => flush("d-"+d, dayBody(d)),
+    saveProfile: () => flush("profile", ()=>({group:S.profile.group, std:S.profile.std}))
+  };
+}
+render();
+(async()=>{
+  try{
+    const c = window.claude;
+    if(!c || !c.use){ store = localStore("只保存在这个浏览器里"); return; }
+    const [db, user] = await Promise.all([c.use("db"), c.use("user")]);
+    const id = user ? await user.id() : null;
+    if(db && id) store = await dbStore(db, id);
+    else store = localStore("未登录：只保存在这个浏览器里");
+  }catch(e){ store = localStore("只保存在这个浏览器里"); }
+})();
+</script>
+
+</body>
+</html>
